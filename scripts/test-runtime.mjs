@@ -1,23 +1,47 @@
 import { readFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import net from "node:net";
+import { spawn, execFileSync } from "node:child_process";
+import electron from "electron";
 const packageVersion = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
-const targets = await (await fetch("http://127.0.0.1:9333/json")).json();
-const target = targets.find((item) => item.type === "page" && item.title === "Neuron WA Blaster");
-if (!target) throw new Error("Neuron WA Blaster debug page was not found");
+// Never attach this mutating test to an already running customer application.
+const profile = await mkdtemp(path.join(tmpdir(), 'neuron-runtime-test-'));
+const server = net.createServer();
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const port = server.address().port;
+await new Promise(resolve => server.close(resolve));
+const env = { ...process.env, NEURON_USER_DATA_DIR: profile };
+delete env.ELECTRON_RUN_AS_NODE;
+const child = spawn(electron, ['.', `--remote-debugging-port=${port}`], { env, stdio: 'ignore', windowsHide: true });
+let socket;
+try {
+let target;
+for (let i = 0; i < 150; i++) {
+  try { target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === 'page' && t.url?.startsWith('file:') && t.url.endsWith('/app/index.html')); } catch {}
+  if (target) break;
+  await new Promise(resolve => setTimeout(resolve, 100));
+}
+if (!target) throw new Error('Isolated runtime test app did not start');
 
-const socket = new WebSocket(target.webSocketDebuggerUrl);
+socket = new WebSocket(target.webSocketDebuggerUrl);
 await new Promise((resolve, reject) => { socket.addEventListener("open", resolve, { once: true }); socket.addEventListener("error", reject, { once: true }); });
 let commandId = 0;
 const pending = new Map();
 socket.addEventListener("message", (event) => {
   const message = JSON.parse(event.data);
   if (!message.id || !pending.has(message.id)) return;
-  const { resolve, reject } = pending.get(message.id); pending.delete(message.id);
+  const { resolve, reject, timer } = pending.get(message.id); pending.delete(message.id); clearTimeout(timer);
   if (message.error) reject(new Error(message.error.message)); else resolve(message.result);
 });
 function command(method, params = {}) {
   const id = ++commandId;
-  socket.send(JSON.stringify({ id, method, params }));
-  return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { pending.delete(id); reject(new Error(`Timeout: ${method}`)); }, 20000);
+    pending.set(id, { resolve, reject, timer });
+    socket.send(JSON.stringify({ id, method, params }));
+  });
 }
 async function evaluate(expression) {
   const response = await command("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
@@ -26,6 +50,15 @@ async function evaluate(expression) {
 }
 
 await command("Runtime.enable");
+let ready = false;
+for (let i = 0; i < 200; i++) {
+  try { ready = await evaluate(`document.readyState==='complete' && typeof licenseState!=='undefined' && licenseState.status!=='checking' && document.querySelector('.brand').innerText.includes(${JSON.stringify(packageVersion)})`); }
+  catch (error) { if (!/Execution context was destroyed|Cannot find context|before initialization/.test(error.message)) throw error; }
+  if (ready) break;
+  await new Promise(resolve => setTimeout(resolve, 50));
+}
+if (!ready) throw new Error('Isolated renderer not ready');
+await evaluate('clearTimeout(updateCheckTimer)');
 const initial = await evaluate(`({ ready: document.readyState, brand: document.querySelector('.brand').innerText, pages: document.querySelectorAll('.page').length, campaigns: state.campaigns.length, warmingStatus: state.warming.status, licensePage:Boolean(document.querySelector('#page-license')), licenseState:document.querySelector('#licenseStateTag').textContent })`);
 if (initial.ready !== "complete" || !initial.brand.includes(`WA BLASTER ${packageVersion}`) || initial.pages !== 10 || !initial.warmingStatus || !initial.licensePage) throw new Error(`Initial UI validation failed: ${JSON.stringify(initial)}`);
 await evaluate(`licenseState={...licenseState,valid:false,status:'activation_required'}; applyLicenseState(licenseState); go('license'); true`);
@@ -54,3 +87,8 @@ const campaignDelete = await evaluate(`(async() => { const campaign=state.campai
 if (campaignDelete.assignedBefore !== 2 || campaignDelete.campaigns !== 0 || campaignDelete.orphaned !== 0 || campaignDelete.contacts !== 2) throw new Error(`Campaign delete validation failed: ${JSON.stringify(campaignDelete)}`);
 console.log("Runtime UI flow OK:", JSON.stringify({ initial, lock: { blocked: true, licenseVisible: lock.licenseVisible, machineIdLength: lock.machineId.length }, flow, numberFilter, autoSkip, migration, warming, updater, updateGuard: {blocked:true}, campaignDelete }));
 socket.close();
+} finally {
+  socket?.close();
+  try { execFileSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }); } catch {}
+  await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+}

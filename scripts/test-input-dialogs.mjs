@@ -62,6 +62,9 @@ try {
   }
   assert.ok(ready, 'Renderer initialization complete before fixtures and input tests');
   await evaluate(`(()=>{clearTimeout(updateCheckTimer);licenseState.valid=true;state=structuredClone(initial);accounts=[{id:'qa',name:'QA',phone:'60000000000',status:'connected'}];state.campaigns=[{id:'qa-campaign',name:'QA Campaign',status:'ready',config:defaultConfig()}];renderAll();go('contacts');})()`);
+  const reconciled = await evaluate(`(()=>{state.warming.accountIds=['qa-account','qa','qa'];state.warming.accountProgress={'qa-account':{sent:3},qa:{sent:1}};reconcileWarmingAccounts();renderWarming();return {ids:state.warming.accountIds,persisted:JSON.parse(localStorage.getItem('neuron-v2-state')).warming.accountIds,progress:state.warming.accountProgress,selected:document.querySelector('#warmingSelectedCount').textContent};})()`);
+  assert.deepEqual(reconciled.ids, ['qa']); assert.deepEqual(reconciled.persisted, ['qa']);
+  assert.equal(reconciled.progress['qa-account'], undefined); assert.equal(reconciled.progress.qa.sent, 1); assert.equal(reconciled.selected, '1');
   const fields = await evaluate(`[...document.querySelectorAll('input[id],textarea[id]')].filter(e=>['text','number','textarea'].includes(e.type)&&!e.readOnly&&!['licenseKeyInput','actionInput'].includes(e.id)).map(e=>({id:e.id,type:e.type,page:e.closest('.page')?.id.replace('page-',''),dialog:e.closest('dialog')?.id}))`);
   for (const phase of ['baseline', 'after-confirm', 'after-qr', 'after-account-updates']) {
     if (phase === 'after-confirm') {

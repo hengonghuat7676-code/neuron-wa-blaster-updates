@@ -1,5 +1,14 @@
 # Neuron WA Blaster Wishlist
 
+## 3.4.9 - Stale Warming selection and account-list persistence (2026-11-03)
+
+- [x] Reconcile saved Warming account IDs with the actual loaded accounts at startup and before Start; remove stale/duplicate IDs and stale progress without changing valid sessions, messages or campaigns.
+- [x] Give named, specific reasons for rejected Warming accounts: offline, campaign, Filter or unconfirmed group access.
+- [x] Serialize only account-list JSON writes; use synced temporary files and atomic replacement, validated backup recovery, and explicit errors instead of silently treating unreadable metadata as empty. Do not modify the Signal/auth key store or socket/sending lifecycle.
+- [x] Make the legacy runtime test launch its own disposable profile/port and remove that profile afterward instead of attaching to a customer's running app.
+- [x] Cover stale Warming selections, simulated Start validation, restart, interrupted metadata saves, corrupt/missing lists, backups and isolation with automated tests.
+- [ ] User verification on the affected PCs: real Warming delivery and retention after reopening. Existing session loss cannot be reconstructed from absent files without an available backup.
+
 ## 3.4.8 - Contacts pagination and Export All TXT (2026-10-20)
 
 - [x] Show up to 1000 contacts per page with Previous/Next, page count and visible range. Reset to page 1 on search/view changes and clamp the page after data shrinks.

@@ -268,7 +268,15 @@ function applyLicenseState(result) {
     $("#globalStatus").textContent = "License required";
   }
 }
-async function loadLicensedAccounts() { accounts = await window.neuron.listAccounts(); renderAll(); }
+function reconcileWarmingAccounts() {
+  const ids = new Set(accounts.map((account) => account.id));
+  const previous = state.warming.accountIds;
+  state.warming.accountIds = [...new Set(previous.filter((id) => ids.has(id)))];
+  let changed = previous.length !== state.warming.accountIds.length;
+  for (const id of Object.keys(state.warming.accountProgress)) if (!ids.has(id)) { delete state.warming.accountProgress[id]; changed = true; }
+  if (changed) persist();
+}
+async function loadLicensedAccounts() { accounts = await window.neuron.listAccounts(); reconcileWarmingAccounts(); renderAll(); }
 function setTheme(theme) {
   state.theme = theme;
   document.body.classList.toggle("dark", theme === "dark");
@@ -1061,14 +1069,22 @@ $("#importWarmingMessages").onclick = () => $("#warmingMessageFile").click();
 $("#warmingMessageFile").onchange = async (event) => { const text = await event.target.files[0]?.text(); event.target.value = ""; if (!text) return; state.warming.messages = text; state.warming.messageIndex = 0; state.warming.initialMessageCount = 0; persist(); renderWarming(); toast(`${warmingMessages().length} warming messages imported`); };
 ["#warmingMaxMessages", "#warmingDelayMin", "#warmingDelayMax", "#warmingCooldownMin", "#warmingCooldownMax", "#warmingReplyChance", "#warmingReadChance", "#warmingIdleRead"].forEach((selector) => $(selector).onchange = () => { readWarmingForm(); persist(); renderWarming(); });
 $("#startWarming").onclick = async () => {
+  reconcileWarmingAccounts();
   readWarmingForm();
   const warming = state.warming;
   if (!warming.groupId) return toast("Select a target WhatsApp group");
   if (!warmingGroups.some((group) => group.id === warming.groupId)) return toast("Refresh groups and verify the selected group first");
   if (!warmingMessages().length) return toast("Add messages or import a new message bank first");
   if (!warming.accountIds.length) return toast("Select at least one warming account");
-  const invalid = warming.accountIds.map(accountById).filter((account) => !account || account.status !== "connected" || accountCampaign(account.id) || accountFiltering(account.id) || !warmingGroupForAccount(account.id));
-  if (invalid.length) return toast("Every selected account must be connected, available, and a member of the target group");
+  const invalid = warming.accountIds.map(accountById).map((account) => {
+    if (account.status !== "connected") return `${account.name}: ${statusLabel(account.status)}`;
+    const campaign = accountCampaign(account.id);
+    if (campaign) return `${account.name}: busy with campaign ${campaign.name}`;
+    if (accountFiltering(account.id)) return `${account.name}: busy with WA Filter`;
+    if (!warmingGroupForAccount(account.id)) return `${account.name}: group access not confirmed; refresh groups`;
+    return "";
+  }).filter(Boolean);
+  if (invalid.length) return toast(invalid.join("; "));
   warming.accountIds.forEach((id) => { warming.accountProgress[id] ||= { sent: 0, cooldownUntil: 0, status: "ready" }; });
   if (!warming.initialMessageCount) warming.initialMessageCount = warmingMessages().length;
   warming.status = "running"; warming.pauseReason = ""; warming.nextIdleReadAt = Date.now() + warming.idleRead * 60_000;

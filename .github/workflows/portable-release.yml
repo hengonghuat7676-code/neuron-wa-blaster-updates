@@ -39,6 +39,9 @@ jobs:
       - run: npm run test:ui
       - run: npm run test:input-dialogs
       - run: npm run test:session-cleanup
+      - run: npm run test:account-storage
+      - run: npm run test:warming-validation
+      - run: npm run test:runtime
       - run: npm run test:warming
       - run: npm run test:cta
       - run: npm run test:update-notifications

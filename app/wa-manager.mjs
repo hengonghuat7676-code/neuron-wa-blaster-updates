@@ -45,6 +45,9 @@ export class WhatsAppManager {
   constructor({ dataDir, emit }) {
     this.dataDir = dataDir;
     this.accountsFile = path.join(dataDir, "accounts.json");
+    this.accountsBackupFile = path.join(dataDir, "accounts.json.bak");
+    this.accountWrites = Promise.resolve();
+    this.accountStoreError = null;
     this.emit = emit;
     this.accounts = [];
     this.connections = new Map();
@@ -55,15 +58,65 @@ export class WhatsAppManager {
   async initialize() {
     this.closing = false;
     await fs.mkdir(this.dataDir, { recursive: true });
-    try { this.accounts = JSON.parse(await fs.readFile(this.accountsFile, "utf8")); } catch { this.accounts = []; }
+    try {
+      this.accounts = await this.readAccountList(this.accountsFile);
+    } catch (primaryError) {
+      try {
+        this.accounts = await this.readAccountList(this.accountsBackupFile);
+        await this.atomicAccountWrite(this.accountsFile, JSON.stringify(this.accounts, null, 2));
+      } catch (backupError) {
+        const folders = await fs.readdir(this.dataDir, { withFileTypes: true });
+        const hasSessions = folders.some((entry) => entry.isDirectory() && /^[a-f0-9-]{36}$/i.test(entry.name));
+        if (primaryError.code === "ENOENT" && backupError.code === "ENOENT" && !hasSessions) this.accounts = [];
+        else {
+          this.accountStoreError = new Error(`Unable to restore the saved account list. Existing files and sessions were preserved. Do not rescan or delete data. Check ${this.accountsFile} and its .bak backup. ${primaryError.message}`);
+          throw this.accountStoreError;
+        }
+      }
+    }
+    this.accountStoreError = null;
     for (const account of this.accounts) {
       account.status = "connecting";
       this.connect(account.id).catch(() => this.setStatus(account.id, "disconnected"));
     }
   }
 
-  async persist() {
-    await fs.writeFile(this.accountsFile, JSON.stringify(this.accounts, null, 2), "utf8");
+  async readAccountList(filename) {
+    const accounts = JSON.parse(await fs.readFile(filename, "utf8"));
+    if (!Array.isArray(accounts) || accounts.some((account) => !account || typeof account.id !== "string" || !account.id || typeof account.name !== "string") || new Set(accounts.map((account) => account.id)).size !== accounts.length) {
+      throw new Error("Invalid account-list format");
+    }
+    return accounts;
+  }
+
+  async atomicAccountWrite(filename, text) {
+    const temporary = `${filename}.${crypto.randomUUID()}.tmp`;
+    let handle;
+    try {
+      handle = await fs.open(temporary, "wx");
+      await handle.writeFile(text, "utf8");
+      await handle.sync();
+      await handle.close(); handle = null;
+      await fs.rename(temporary, filename);
+    } finally {
+      await handle?.close().catch(() => {});
+      await fs.rm(temporary, { force: true }).catch(() => {});
+    }
+  }
+
+  persist() {
+    if (this.accountStoreError) return Promise.reject(this.accountStoreError);
+    const snapshot = JSON.stringify(this.accounts, null, 2);
+    const write = this.accountWrites.catch(() => {}).then(async () => {
+      let previous;
+      try { previous = await this.readAccountList(this.accountsFile); }
+      catch (error) { if (error.code !== "ENOENT") throw new Error(`Account list could not be read; refusing to overwrite it: ${error.message}`); }
+      // Only a validated account list may replace the known-good backup.
+      await this.atomicAccountWrite(this.accountsBackupFile, previous ? JSON.stringify(previous, null, 2) : snapshot);
+      await this.atomicAccountWrite(this.accountsFile, snapshot);
+    });
+    this.accountWrites = write;
+    return write;
   }
 
   publicAccount(account) {
