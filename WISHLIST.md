@@ -1,5 +1,13 @@
 # Neuron WA Blaster Wishlist
 
+## 3.4.10 - WhatsApp Web protocol lookup and QR failure visibility (2026-12-06)
+
+- [x] Use the live WhatsApp Web version lookup with a 15-second deadline; reject unverified/stale fallback results instead of advertising a bundled/repository version.
+- [x] Release a failed setup's connecting state and show lookup errors without deleting session data. Display disconnect reason, code and retry countdown inside the QR dialog; hide invalidated QR images.
+- [x] Keep Baileys rc9, auth/Signal key persistence, message/CTA payloads, Sending/Warming timing and updater transaction unchanged. Golden-source guard permits only the approved version-lookup/failure block.
+- [x] Isolate the live QR smoke test in a disposable profile and do not print QR contents; test protocol success/failure and QR UI diagnostics.
+- [ ] User verification: phone scan/login, established-session reconnect and normal sending after update. QR-generation testing alone does not verify these or guarantee against WhatsApp restrictions.
+
 ## 3.4.9 - Stale Warming selection and account-list persistence (2026-11-03)
 
 - [x] Reconcile saved Warming account IDs with the actual loaded accounts at startup and before Start; remove stale/duplicate IDs and stale progress without changing valid sessions, messages or campaigns.

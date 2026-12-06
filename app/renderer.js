@@ -1000,7 +1000,18 @@ $("#addAccount").onclick = () => { $("#newAccountName").value = `Account ${accou
 $("#saveAccount").onclick = async (event) => { event.preventDefault(); const name = $("#newAccountName").value.trim(); if (!name) return toast("Account name is required"); $("#accountDialog").close(); try { const account = await window.neuron.addAccount(name); upsertAccount(account); showQr(account); } catch (error) { toast(errorMessage(error)); } };
 $("#accountsGrid").onclick = async (event) => { const action = event.target.dataset.accountAction; if (!action) return; const id = event.target.closest(".account-card").dataset.id; const account = accountById(id); try { if (action === "connect") { showQr(account); await window.neuron.connectAccount(id); } if (action === "rename") { const name = await askAction("New account name:", account.name); if (name?.trim()) upsertAccount(await window.neuron.renameAccount(id, name)); } if (action === "logout" && await askAction(`Log out ${account.name}?`)) await window.neuron.logoutAccount(id); if (action === "delete" && await askAction(`Delete ${account.name} and its stored session?`)) await window.neuron.deleteAccount(id); } catch (error) { toast(errorMessage(error)); } };
 function upsertAccount(account) { const index = accounts.findIndex((item) => item.id === account.id); if (index >= 0) accounts[index] = account; else accounts.push(account); renderAll(); }
-function showQr(account) { qrAccountId = account.id; $("#qrTitle").textContent = `Connect ${account.name}`; $("#qrImage").style.display = "none"; $("#qrLoading").style.display = "grid"; $("#qrLoading").textContent = "Generating secure QR code…"; if (!$("#qrDialog").open) $("#qrDialog").showModal(); }
+function renderQrStatus(account) {
+  if (!account || account.id !== qrAccountId || !$("#qrDialog").open || !["connecting", "reconnecting", "disconnected", "logged_out"].includes(account.status)) return;
+  $("#qrImage").style.display = "none";
+  $("#qrImage").removeAttribute("src");
+  $("#qrLoading").style.display = "grid";
+  if (account.status === "connecting") { $("#qrLoading").textContent = "Connecting to WhatsApp and verifying the current Web version…"; return; }
+  const reason = account.lastDisconnectReason || statusLabel(account.status);
+  const code = account.lastDisconnectCode ? ` (Code ${account.lastDisconnectCode})` : "";
+  const retry = account.status === "reconnecting" ? ` Retrying${account.nextReconnectAt ? ` in ${formatCountdown(account.nextReconnectAt)}` : " shortly"}${account.reconnectAttempt ? ` (attempt ${account.reconnectAttempt})` : ""}.` : " Close this dialog and use Connect / Scan QR to retry.";
+  $("#qrLoading").textContent = `${reason}${code}.${retry}`;
+}
+function showQr(account) { qrAccountId = account.id; $("#qrTitle").textContent = `Connect ${account.name}`; $("#qrImage").style.display = "none"; $("#qrLoading").style.display = "grid"; $("#qrLoading").textContent = "Generating secure QR code…"; if (!$("#qrDialog").open) $("#qrDialog").showModal(); renderQrStatus(account); }
 
 $("#addContact").onclick = () => $("#contactDialog").showModal();
 $("#saveContact").onclick = (event) => { event.preventDefault(); const phone = cleanPhone($("#newPhone").value); if (phone.length < 8) return toast("Invalid phone number"); if (state.contacts.some((item) => item.phone === phone)) return toast("This number already exists"); state.contacts.push({ id: newId(), name: $("#newName").value.trim(), phone, var1: $("#newVar1").value.trim(), var2: $("#newVar2").value.trim(), selected: false, campaignId: null, deliveryStatus: "available" }); $("#contactDialog").close(); $("#contactDialog form").reset(); save(); toast("Contact added"); };
@@ -1101,6 +1112,7 @@ $("#resetCampaignData").onclick = async () => { if (await askAction("Reset all c
 
 window.neuron.onAccountUpdate((account) => {
   upsertAccount(account);
+  renderQrStatus(account);
   if (account.status === "connected" && qrAccountId === account.id) { $("#qrDialog").close(); qrAccountId = null; toast(`${account.name} connected successfully`); }
   if (account.status !== "connected") {
     let changed = false;
@@ -1164,5 +1176,6 @@ setInterval(() => {
   if (accounts.some((account) => account.status === "reconnecting" && account.nextReconnectAt)) {
     renderAccounts();
     renderSendingPanel();
+    renderQrStatus(accountById(qrAccountId));
   }
 }, 1000);

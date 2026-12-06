@@ -11,7 +11,11 @@ import { WhatsAppManager } from '../app/wa-manager.mjs';
 // Normalize CRLF so this guard works on both Windows and GitHub checkouts.
 const source = (await fs.readFile(new URL('../app/wa-manager.mjs', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
 assert.ok(!source.includes('queueAuthWrite') && !source.includes('state.keys.set ='), 'No custom authentication-write queue');
-assert.equal(createHash('sha256').update(source.slice(source.indexOf('  async connect(id, forceQr = false)'))).digest('hex'), '08ef692f756ee5e9631c55ca9c557d04ae50f43ed3aa65b8f581518a657a197c', 'Socket lifecycle, auth, reconnect, sending, CTA and shutdown remain exactly 3.4.5');
+const connectionSource = source.slice(source.indexOf('  async connect(id, forceQr = false)'));
+const versionBlock = '    try { protocolVersion = await resolveWhatsAppWebVersion(); }\n    catch (error) {\n      holder.connecting = false;\n      if (this.connections.get(id) === holder) this.connections.delete(id);\n      await this.setStatus(id, "disconnected", { lastDisconnectReason: error.message, lastDisconnectCode: null, nextReconnectAt: null });\n      throw error;\n    }';
+assert.ok(connectionSource.includes(versionBlock), 'Verified version resolution and failure cleanup must exist');
+const normalizedConnection = connectionSource.replace(versionBlock, '    try { protocolVersion = (await fetchLatestBaileysVersion()).version; } catch {}');
+assert.equal(createHash('sha256').update(normalizedConnection).digest('hex'), '08ef692f756ee5e9631c55ca9c557d04ae50f43ed3aa65b8f581518a657a197c', 'Only the approved protocol lookup/failure block changes; auth, reconnect, sending, CTA and shutdown remain exactly 3.4.5');
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'neuron-session-345-test-'));
 const manager = new WhatsAppManager({ dataDir: root, emit() {} });
 async function fixture(id) {

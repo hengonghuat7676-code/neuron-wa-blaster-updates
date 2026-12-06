@@ -3,10 +3,10 @@ import path from "node:path";
 import crypto from "node:crypto";
 import pino from "pino";
 import QRCode from "qrcode";
+import { resolveWhatsAppWebVersion } from "./wa-version.mjs";
 import makeWASocket, {
   Browsers,
   DisconnectReason,
-  fetchLatestBaileysVersion,
   generateMessageID,
   prepareWAMessageMedia,
   proto,
@@ -191,7 +191,13 @@ export class WhatsAppManager {
 
     const { state, saveCreds } = await useMultiFileAuthState(authDir);
     let protocolVersion;
-    try { protocolVersion = (await fetchLatestBaileysVersion()).version; } catch {}
+    try { protocolVersion = await resolveWhatsAppWebVersion(); }
+    catch (error) {
+      holder.connecting = false;
+      if (this.connections.get(id) === holder) this.connections.delete(id);
+      await this.setStatus(id, "disconnected", { lastDisconnectReason: error.message, lastDisconnectCode: null, nextReconnectAt: null });
+      throw error;
+    }
     const socket = makeWASocket({
       auth: state,
       browser: Browsers.windows("Chrome"),

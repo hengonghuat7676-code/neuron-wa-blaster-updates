@@ -1,6 +1,6 @@
 {
   "name": "neuron-wa-blaster",
-  "version": "3.4.9",
+  "version": "3.4.10",
   "description": "Neuron WA Blaster - desktop campaign manager for WhatsApp Web",
   "main": "app/main.mjs",
   "author": "Neuron",
@@ -8,8 +8,9 @@
   "scripts": {
     "postinstall": "node scripts/patch-baileys-rc9.mjs",
     "start": "electron .",
-    "check": "node --check app/main.mjs && node --check app/preload.cjs && node --check app/renderer.js && node --check app/wa-manager.mjs",
+    "check": "node --check app/main.mjs && node --check app/preload.cjs && node --check app/renderer.js && node --check app/wa-manager.mjs && node --check app/wa-version.mjs",
     "test:qr": "node scripts/smoke-qr.mjs",
+    "test:protocol-version": "node scripts/test-protocol-version.mjs",
     "test:ui": "node scripts/test-ui-contract.mjs",
     "test:input-dialogs": "node scripts/test-input-dialogs.mjs",
     "test:session-cleanup": "node scripts/test-session-cleanup.mjs",
